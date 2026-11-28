@@ -38,12 +38,9 @@ importers:
 
   apps/admin:
     dependencies:
-      '@club/core':
+      '@club/server':
         specifier: workspace:*
-        version: link:../../packages/core
-      '@club/db':
-        specifier: workspace:*
-        version: link:../../packages/db
+        version: link:../../packages/server
       '@club/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -117,12 +114,9 @@ importers:
 
   apps/liff:
     dependencies:
-      '@club/core':
+      '@club/server':
         specifier: workspace:*
-        version: link:../../packages/core
-      '@club/db':
-        specifier: workspace:*
-        version: link:../../packages/db
+        version: link:../../packages/server
       '@club/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -188,7 +182,7 @@ importers:
         specifier: 1.12.0
         version: 1.12.0(@opentelemetry/api@1.10.0)(@types/node@24.19.4)(@types/pg@8.23.1)(@voidzero-dev/vite-plus-core@8.3.8000(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))(arktype@2.2.10)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(valibot@1.5.0(typescript@7.0.2))(vitest@5.1.0)(workerd@1.20261123.1)(zod@4.6.7)
 
-  packages/core:
+  packages/server:
     dependencies:
       '@club/shared':
         specifier: workspace:*
@@ -196,21 +190,16 @@ importers:
       '@internationalized/date':
         specifier: 3.12.4
         version: 3.12.4
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@cloudflare/workers-types@5.20261125.1)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(better-sqlite3@13.2.0)(kysely@0.29.9)(mysql2@3.24.6(@types/node@24.19.4))(pg@8.23.1)
+      valibot:
+        specifier: 1.5.0
+        version: 1.5.0(typescript@7.0.2)
     devDependencies:
       fast-check:
         specifier: 4.11.0
         version: 4.11.0
-
-  packages/db:
-    dependencies:
-      '@club/shared':
-        specifier: workspace:*
-        version: link:../shared
-      drizzle-orm:
-        specifier: 0.45.4
-        version: 0.45.4(@cloudflare/workers-types@5.20261125.1)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(better-sqlite3@13.2.0)(kysely@0.29.9)(mysql2@3.24.6(@types/node@24.19.4))(pg@8.23.1)
-
-  packages/line: {}
 
   packages/shared:
     dependencies:
@@ -221,8 +210,6 @@ importers:
       fast-check:
         specifier: 4.11.0
         version: 4.11.0
-
-  packages/stripe: {}
 
 packages:
 

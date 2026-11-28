@@ -11,3 +11,4 @@ export const uuidSchema = v.pipe(v.string(), v.regex(UUID_PATTERN, 'UUID 形式�
 export const tenantIdSchema = v.pipe(uuidSchema, v.brand('TenantId'));
 export type TenantId = v.InferOutput<typeof tenantIdSchema>;
 export * from './permissions.ts';
+export * from './permissionSchema.ts';

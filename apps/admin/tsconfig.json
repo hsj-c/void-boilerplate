@@ -19,6 +19,7 @@
     "pages",
     "routes",
     "middleware",
+    "src",
     "crons",
     "queues",
     "db",

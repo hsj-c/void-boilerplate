@@ -1,7 +1,7 @@
-import * as v from 'valibot';
-
 /**
- * 権限カタログ（`リソース:操作`）。設計は docs/design/permissions.md。
+ * 権限カタログ（`リソース:操作`）。**純粋な TypeScript（依存なし）**。domain が import してよい（`@club/shared/permissions`）。
+ * Valibot のスキーマは `permissionSchema.ts`（ここには、外部ライブラリを import しない）。
+ * 設計は docs/design/permissions.md。
  * カスタムロールが選べる権限は、これだけ（`permissionSchema` で検証する）。
  * 新しい機能を足すときは、ここに足して、標準ロールの割り当てを決める。
  */
@@ -32,8 +32,6 @@ export type Permission = { [R in Resource]: `${R}:${Catalog[R][number]}` }[Resou
 export const PERMISSIONS = (Object.keys(PERMISSION_CATALOG) as Resource[]).flatMap((resource) =>
   PERMISSION_CATALOG[resource].map((action) => `${resource}:${action}` as Permission),
 );
-
-export const permissionSchema = v.picklist(PERMISSIONS);
 
 /** 標準ロールのキー。コードで定義し、削除・編集できない（コピーして使う） */
 export const STANDARD_ROLE_KEYS = ['admin', 'office', 'coach'] as const;

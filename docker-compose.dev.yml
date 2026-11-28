@@ -38,8 +38,7 @@ services:
     user: root
     command: >
       chown node:node /workspace/node_modules /workspace/apps/admin/node_modules /workspace/apps/liff/node_modules /workspace/apps/admin/.void /workspace/apps/liff/.void
-      /workspace/packages/db/node_modules /workspace/packages/core/node_modules /workspace/packages/shared/node_modules
-      /workspace/packages/line/node_modules /workspace/packages/stripe/node_modules
+      /workspace/packages/server/node_modules /workspace/packages/shared/node_modules
     volumes:
       - .:/workspace
       - nm_root:/workspace/node_modules
@@ -48,11 +47,8 @@ services:
       # .void（Void の生成物）もコンテナ専用。ホストで型チェック・ビルドをすると、ホストの絶対パスで書き換わり、コンテナの開発サーバーが壊れる
       - nm_void_admin:/workspace/apps/admin/.void
       - nm_void_liff:/workspace/apps/liff/.void
-      - nm_db:/workspace/packages/db/node_modules
-      - nm_core:/workspace/packages/core/node_modules
+      - nm_server:/workspace/packages/server/node_modules
       - nm_shared:/workspace/packages/shared/node_modules
-      - nm_line:/workspace/packages/line/node_modules
-      - nm_stripe:/workspace/packages/stripe/node_modules
       - node_home:/home/node
 
   # 依存のインストール（一度きり。lockfile を変えない --frozen-lockfile）
@@ -67,11 +63,8 @@ services:
       # .void（Void の生成物）もコンテナ専用。ホストで型チェック・ビルドをすると、ホストの絶対パスで書き換わり、コンテナの開発サーバーが壊れる
       - nm_void_admin:/workspace/apps/admin/.void
       - nm_void_liff:/workspace/apps/liff/.void
-      - nm_db:/workspace/packages/db/node_modules
-      - nm_core:/workspace/packages/core/node_modules
+      - nm_server:/workspace/packages/server/node_modules
       - nm_shared:/workspace/packages/shared/node_modules
-      - nm_line:/workspace/packages/line/node_modules
-      - nm_stripe:/workspace/packages/stripe/node_modules
       - node_home:/home/node
     depends_on:
       init: { condition: service_completed_successfully }
@@ -94,11 +87,8 @@ services:
       # .void（Void の生成物）もコンテナ専用。ホストで型チェック・ビルドをすると、ホストの絶対パスで書き換わり、コンテナの開発サーバーが壊れる
       - nm_void_admin:/workspace/apps/admin/.void
       - nm_void_liff:/workspace/apps/liff/.void
-      - nm_db:/workspace/packages/db/node_modules
-      - nm_core:/workspace/packages/core/node_modules
+      - nm_server:/workspace/packages/server/node_modules
       - nm_shared:/workspace/packages/shared/node_modules
-      - nm_line:/workspace/packages/line/node_modules
-      - nm_stripe:/workspace/packages/stripe/node_modules
       - node_home:/home/node
       - ./deploy/docker/admin.env:/workspace/apps/admin/.env:ro
     depends_on:
@@ -118,11 +108,8 @@ services:
       # .void（Void の生成物）もコンテナ専用。ホストで型チェック・ビルドをすると、ホストの絶対パスで書き換わり、コンテナの開発サーバーが壊れる
       - nm_void_admin:/workspace/apps/admin/.void
       - nm_void_liff:/workspace/apps/liff/.void
-      - nm_db:/workspace/packages/db/node_modules
-      - nm_core:/workspace/packages/core/node_modules
+      - nm_server:/workspace/packages/server/node_modules
       - nm_shared:/workspace/packages/shared/node_modules
-      - nm_line:/workspace/packages/line/node_modules
-      - nm_stripe:/workspace/packages/stripe/node_modules
       - node_home:/home/node
       # コンテナ内の .env（Postgres のホスト名が postgres。アプリ用ロール）
       - ./deploy/docker/app.env:/workspace/apps/admin/.env:ro
@@ -149,11 +136,8 @@ services:
       # .void（Void の生成物）もコンテナ専用。ホストで型チェック・ビルドをすると、ホストの絶対パスで書き換わり、コンテナの開発サーバーが壊れる
       - nm_void_admin:/workspace/apps/admin/.void
       - nm_void_liff:/workspace/apps/liff/.void
-      - nm_db:/workspace/packages/db/node_modules
-      - nm_core:/workspace/packages/core/node_modules
+      - nm_server:/workspace/packages/server/node_modules
       - nm_shared:/workspace/packages/shared/node_modules
-      - nm_line:/workspace/packages/line/node_modules
-      - nm_stripe:/workspace/packages/stripe/node_modules
       - node_home:/home/node
       - ./deploy/docker/app.env:/workspace/apps/liff/.env:ro
     depends_on:
@@ -172,9 +156,6 @@ volumes:
   nm_liff:
   nm_void_admin:
   nm_void_liff:
-  nm_db:
-  nm_core:
+  nm_server:
   nm_shared:
-  nm_line:
-  nm_stripe:
   node_home:

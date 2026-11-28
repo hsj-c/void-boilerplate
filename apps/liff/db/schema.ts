@@ -1,2 +1,2 @@
-// スキーマの実体は packages/db。マイグレーションは apps/admin が所有する（liff は常に --skip-migrations でデプロイ）。
-export * from '@club/db/schema';
+// スキーマの実体は packages/server（shared/infrastructure/db/schema）。マイグレーションは apps/admin が所有する（liff は常に --skip-migrations でデプロイ）。
+export * from '@club/server/schema';

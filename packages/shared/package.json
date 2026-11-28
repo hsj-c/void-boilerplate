@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Valibot スキーマ・型・定数（API とフォームで共用）",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./permissions": "./src/permissions.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."
