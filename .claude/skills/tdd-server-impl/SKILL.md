@@ -35,17 +35,17 @@ description: TDD実装フロー(5フェーズ)の第4フェーズ。tdd-server-t
 - **YAGNI**: テストが要求するものだけ作る。使われない引数・設定・権限を先回りして足さない(権限カタログも、その機能が実装される時に足す)
 - **DRY**: 重複は 2 か所目までは許す。**実装中に先回りして抽象化しない** — 3 か所目の重複は `tdd-refactor` で扱う。
   ただし**同じ知識の二重管理**(定義元が複数ある)は、最初から 1 つにする(Valibot スキーマ・権限カタログは `packages/shared` が正本)
-- **S**: 最外周(ルートのハンドラ・loader)は「受け取る → Valibot で検証 → ports を組み立てる → ユースケースか読み取りクエリを呼ぶ → 返す」だけ。`db` はデータアクセスだけ。判断は `domain`、1 操作の流れは `application`
+- **S**: 最外周(ルートのハンドラ・loader)は「`createRequestScope` で組み立てる → presentation の handler を呼ぶ → 返す」だけ。入力の検証と HTTP の応答は `presentation`、データアクセスは `infrastructure`、判断は `domain`、1 操作の流れは `application`
 - **O**: 規約のある所は**追加**で拡張する(例: 新しい割引はルールを 1 つ足す)。ただし分岐を戦略に分けるのは、2 つ目が現れてから
-- **L**: ports の実装(`db/repositories`)は、port の契約(戻り値・投げる例外。「見つからなければ null」など)を守る
+- **L**: Port の実装(`infrastructure/persistence`。Drizzle と InMemory の両方)は、Port(`I〇〇Repository`)の契約(戻り値・投げるドメインエラー)を守る
 - **I**: 関数の引数は用途ごとに小さく。使わない値を持たせない
-- **D**: `core` は外側を知らない。データアクセスは ports(interface)に依存し、`db` がそれを実装する(`architecture/architecture.test.ts` が落ちたら、テストを緩めず設計を直す)
+- **D**: 内側の層(domain・application)は外側を知らない。データアクセスは Port(interface)に依存し、`infrastructure` がそれを実装する(`architecture/architecture.test.ts` が落ちたら、テストを緩めず設計を直す)
 
 Green にするコードは**最小限**。きれいにする整理は、全部が緑になってから `tdd-refactor` で行う(ここでは、明らかな違反を作らないことだけ)。
 
 ## 1. 実装順序(内→外で固定)
 
-`CLAUDE.md`「レイヤー構成」に沿って、次の順で書く。順序を守る理由: 内側(`shared` → `core`)を先に決めることで、外側がその契約に従う形になり、
+`CLAUDE.md`「レイヤー構成」に沿って、次の順で書く。順序を守る理由: 内側(`shared` → `domain` → `application`)を先に決めることで、外側がその契約に従う形になり、
 後から内側を実装都合で歪める手戻りを防ぐ。
 
 ### ① shared(Valibot スキーマ・権限カタログ)
@@ -56,62 +56,65 @@ Green にするコードは**最小限**。きれいにする整理は、全部�
 
 ### ② マイグレーション
 
-- スキーマを `packages/db/src/schema/<文脈>.ts` に定義する(`drizzle-orm/pg-core`。**Void に依存させない**)。`apps/admin/db/schema.ts` が再エクスポートする。
+- スキーマを `packages/server/src/shared/infrastructure/db/schema/<文脈>.ts` に定義する(`drizzle-orm/pg-core`。**Void に依存させない**)。`apps/admin/db/schema.ts` が再エクスポートする。
   **`void db generate` がこの定義を拾うこと、`void/db` の `eq` や `void/drizzle-valibot` と型が合うこと、ビルドが通ることは、実測で確認済み**
-  (Void のプラグインが `drizzle-orm` の import を自前のコピーに解決する。`packages/db` の `drizzle-orm` は、Void が使うバージョンに固定する。
+  (Void のプラグインが `drizzle-orm` の import を自前のコピーに解決する。`packages/server` の `drizzle-orm` は、Void が使うバージョンに固定する。
   アプリの `tsconfig.json` には `allowImportingTsExtensions` が要る。設定済み)。想定外に拾えない・型が合わないなどで、
   Void の仕組みと戦うハックが要るなら、**手を止めてユーザーに報告する**
 - 生成: `vp run -F @club/admin db:generate`。生成された SQL を必ず読む
-- **`tenant_id` を持つテーブルなら、そのマイグレーションの末尾に `tenantTableRlsSql('<table>')`(`packages/db`)の出力を追記する**
+- **`tenant_id` を持つテーブルなら、そのマイグレーションの末尾に `tenantTableRlsSql('<table>')`(`shared/infrastructure/db/rls.ts`)の出力を追記する**
   (`ENABLE ROW LEVEL SECURITY` + ポリシー + アプリ用ロールへの GRANT)。`tenant_id` を持たない全テナント共通のマスタには RLS を掛けない
 - ローカルに適用: `vp run db:migrate`(アプリ用ロールは DDL できないので、管理用ロールで流すスクリプト)
 - **RLS の適用漏れを検知するテスト**(`tenant_id` を持つ全テーブルが RLS 有効であることを、マイグレーションを適用した一時データベースで確認する結合テスト)が
   まだ無ければ、**最初の `tenant_id` を持つテーブルを作るこの機能で追加する**。既にあるなら、緑であること
 
-### ③ domain(`packages/core/src/domain/`)
+### ③ domain(`packages/server/src/modules/<モジュール>/domain/`)
 
-作業ノート「層の配置」の決定に従う:
+作業ノート「層の配置」の決定に従う。ファイル名の規則(クラス = PascalCase、関数 = camelCase、インターフェース = 名前そのまま)は `CLAUDE.md`。
 
-- 拒否条件を伴う**複数フィールドにまたがる状態遷移**があるなら、関連する関数群(と型)にまとめる。
-- **単発の不変条件チェック**で完結するなら、小さな純粋関数に留める(過剰な構造化を避ける)。
-- 拒否を伴わない単純な読み書き・計算は、`domain` に置かず素通しでよい。
-- **import してよいのは `@club/shared` と、同じ `domain/` の中だけ。** I/O・DB・Void・Hono・Node の API・ports を使わない(`architecture/architecture.test.ts` が
-  機械的に強制する)。金額は整数の円(`assertYen`)、日付境界は Asia/Tokyo で、時刻は引数で受け取る(`Date.now()` を直接呼ばない)
+- エンティティ(`Site.ts` のインターフェース・型)、Port(`ISiteRepository.ts`)、ドメインエラー(`SiteNameConflictError.ts`。`shared/domain/errors` の `NotFoundError` / `ConflictError` / `ValidationError` を継承)、業務ルール(`siteName.ts` の純粋関数)を置く。
+- 拒否条件を伴う**複数フィールドにまたがる状態遷移**があるなら、関連する関数群(と型)にまとめる。**単発の不変条件チェック**で完結するなら、小さな純粋関数に留める(過剰な構造化を避ける)。
+- **import してよいのは、標準ライブラリ・純粋なライブラリ(Valibot = 検証、`siteName.ts` の `siteNameSchema` が手本。`@internationalized/date` = 日付、`jstDate.ts` が手本)・依存のない共有(`@club/shared/permissions`)、同じモジュールの `domain/`、`shared/domain/` だけ。** Drizzle・Hono・Void・Node の API を使わない(`architecture/architecture.test.ts` が機械的に強制する。純粋なライブラリを足すときは、`architecture/rules.ts` の許可リストに明示する)。
+  金額は整数の円(`shared/domain/valueObjects/money.ts`。Valibot)、日付境界は Asia/Tokyo(`jstDate.ts`。`@internationalized/date`)で、時刻は引数で受け取る。**標準の機能で手書きするより、ライブラリで足りるなら、ライブラリを使う**(`Date.now()` を直接呼ばない)。**HTTP を一切意識しない**(ステータスを知らない)。**テナントを、エンティティに出さない**
 
-### ④ ports と application(`packages/core/src/ports/`、`application/`)
+### ④ application(`modules/<モジュール>/application/`)
 
-**書き込み、または業務ルールを伴う処理だけ**をユースケースにする(画面用の読み取りは、ユースケースを作らず ⑤ の `queries/` を直接呼ぶ。YAGNI)。
+**読み取りも書き込みも、ユースケースを通す**(RLS は、テナントを設定した `begin` の中でだけ読ませるため)。
 
-- **ports**: ユースケースが必要とするデータアクセスの interface。**関数を持つ小さなオブジェクト型**で、用途ごとに小さく作る
-  (例: `ClassRepository = { findById(id: ClassId): Promise<Class | null>; save(c: Class): Promise<void> }`)。Drizzle・`tx`・SQL を知らない。使われない関数を足さない
-- **application**: ユースケース = **1 操作 1 関数** `(ports, input, ctx) => Promise<結果>`。ports 経由で読み、`domain` で判断し、ports 経由で書く。
-  `ctx` は時刻・実行者など。**`tx` も `db` も知らない**。失敗は、意味のある例外か結果の型で返す(最外周が HTTP のステータスへ変換する)
-- クラス・DI コンテナを使わない。`domain` / `ports` は `application` を import しない(アーキテクチャテストが強制する)
+- **dto/**: Input・Output の型(plain な TypeScript。Valibot・HTTP に依存しない)
+- **useCases/**: **1 ユースケース = 1 クラス**(`CreateSiteUseCase.ts`。`UseCase<Input, Output>` を実装)。コンストラクタで Port(`ISiteRepository`)と `ITransactionManager` を受け取り、`execute(input)` の中で、**`begin` を 1 回だけ**呼ぶ(入れ子・並行は禁止。共通の処理は、`begin` を含まない関数に出す)。業務ルールの検証は、`begin` の前に済ませる。失敗は、ドメインエラーで投げる(HTTP に変換するのは presentation)
+- import してよいのは、domain(同じモジュールと `shared/domain`)と `shared/application` だけ。Drizzle・Valibot・Hono を使わない
 
-### ⑤ db(`packages/db/src/`)
+### ⑤ infrastructure(`modules/<モジュール>/infrastructure/`、`shared/infrastructure/db/`)
 
-- **repositories/**: ports の実装。`createRepositories(tx)` のように、**テナントのトランザクション(`tx`)を束縛した ports を作る**。`db`(Void)を import しない。
-  契約(見つからないとき null か例外か)は、port の定義に従う。生 SQL・DB 固有の処理は、ここにしか置かない
-- **queries/**: 画面用の**読み取り専用**のクエリ(一覧・詳細)。`tx` を引数で受け取り、DTO を返す。最外周(loader など)が**直接**呼ぶ
+- **persistence/**: Port の実装。`SiteDrizzleRepository`(手本)のように、**クラス**で、`ClientManager` をコンストラクタで受け取り、各メソッドの冒頭で `clientManager.getClient()` で、その時点のクライアント(`begin` の中なら `tx`)を取る。`void/db` の `db` を import しない。
+  契約は、Port の定義に従う。生 SQL・DB 固有の処理(一意制約の違反 → ドメインエラーへの変換を含む)は、ここにしか置かない。**`tenant_id` は、`current_setting('app.tenant_id')` を入れる**(domain に出さない)。**InMemory 実装**(`SiteInMemoryRepository`)も作り、ユースケースの単体テストで使う
+- スキーマ(正本)は `packages/server/src/shared/infrastructure/db/schema/<文脈>.ts`(②)
 
-### ⑥ 最外周: routes(`apps/<app>/routes/`)
+### ⑥ presentation(`modules/<モジュール>/presentation/`)
 
-- `defineHandler.withValidator({ body: <Valibot スキーマ> })` で入力を検証し、**`c.get('tx')`** から `createRepositories(tx)` で ports を作り、ユースケースか読み取りクエリを呼ぶ。
+- **schemas.ts**: HTTP の入出力の Valibot スキーマ。**形式(型)だけ**を検証する(内容の業務ルールは、domain のスキーマが正本。二重に書かない)。フォームと共有する必要が出たら、ブラウザにも配信される `@club/shared` に移す
+- **〇〇Handlers.ts**: 入力(JSON)を検証 → ユースケースを呼ぶ → `{ status, body }` にする関数。**HTTP のステータスを決めるのは、ここだけ**。ドメインエラーは `shared/presentation/errorHandler.ts` の `toErrorResponse` で、ステータスに変換する(想定外のエラーは 500 で、内部のメッセージを出さない)
+
+### ⑦ 最外周: routes(`apps/<app>/routes/`)と di
+
+- **`di/requestScope.ts`** に、新しいモジュールのリポジトリとユースケースを `new` して足す(リクエストごとの組み立て。**DI コンテナは使わない**)
+- ルートは**薄い接着だけ**: `createRequestScope({ clientManager: c.get('clientManager'), transactionManager: c.get('transactionManager') })` でユースケースを組み立て、presentation の handler を呼び、`c.json(body, status)` で返す(手本: `apps/admin/routes/api/sites/index.ts`)。
   **`void/db` の `db` を使わない**(`max: 1` のプールで詰まる。`CLAUDE.md`「テナント分離」)。トランザクション中に `getAuth(c).api.*` も呼ばない
-- ハンドラは素の値を返す。失敗は `HTTPException`(`hono/http-exception`)で、ステータスと日本語のメッセージを返す
-- Webhook・認証・ヘルスチェックなど、テナントのトランザクションの対象外のパスは、ミドルウェアの除外リストに明示する
+- Webhook・認証・ヘルスチェックなど、テナントのトランザクションの対象外のパスは、`apps/admin/src/tenantPaths.ts` の除外リストに明示する
 - `void/queues` `void/db` などの `void/*` は、ここ(`apps/*`)でだけ import する(Void のリソース推論は `apps/*` を走査する)
 - 個人情報(子どもの氏名・生年月日など)をログに出さない
 
-### ⑦ ページの loader / action(`apps/<app>/pages/<パス>/index.server.ts`)
+### ⑧ ページの loader / action(`apps/<app>/pages/<パス>/index.server.ts`)
 
-暫定版を本実装に置き換える。`loader` は `db/queries` で読んだ値を、**作業ノートの props 契約の形**で返す(読み取りは、ユースケースを通さない)。
-`action` は Valibot で検証し、ユースケースを呼ぶ。`ssr = false` と `Props` の型は維持する。
+暫定版を本実装に置き換える。`loader` は、`createRequestScope` で組み立てたユースケース(一覧・詳細の読み取りも、ユースケース)を呼び、**作業ノートの props 契約の形**で返す(`begin` の中でだけ、RLS が読ませる)。
+`action` は、presentation の handler(または Valibot で検証して、ユースケース)を呼ぶ。`ssr = false` と `Props` の型は維持する。
+(ページの loader へのテナントトランザクションの適用は、最初の、DB を読む画面で確認する。未検証)
 
-### ⑧ 認可
+### ⑨ 認可
 
-最外周(`routes/`)と、ページの `loader` / `action` ごとに、**必要な権限を宣言する**(権限カタログのキー。認可の仕組みはフェーズ 3 で導入する。
-導入前は、宣言の置き場所と形を作業ノートに書き、`TODO` を残す)。どの層(法人全体 / 拠点)で判定するかは、ルートではなくカタログの scope が決める。
+最外周(`routes/`)と、ページの `loader` / `action` ごとに、**必要な権限を宣言する**(権限カタログのキー。認可の仕組みはフェーズ 3 で導入する。認可の純粋関数は `modules/authorization/domain/authorize.ts`)。
+導入前は、宣言の置き場所と形を作業ノートに書き、`TODO` を残す。どの層(法人全体 / 拠点)で判定するかは、ルートではなくカタログの scope が決める。
 宣言の漏れを機械的に検知するテストがあれば、緑にする。
 
 ## 2. テストを Green にする

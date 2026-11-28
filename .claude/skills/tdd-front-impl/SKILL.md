@@ -91,7 +91,7 @@ Skill ツールで `frontend-design` を起動し、タイポグラフィ・配�
 - そのページでしか使わないもの → `apps/<app>/pages/<パス>/_<名前>.tsx`(`_` 付き。ルートにならない)
 - 複数のページで再利用する単位 → `apps/<app>/components/**`
 - UI 部品(Button・Dialog・Select・DatePicker など)は `components/ui/` の RAC のラッパーから使う。ページで `react-aria-components` を直接組み立てない(見た目と挙動を 1 か所にそろえる)。無い部品は、ラッパーを足す
-- **ブラウザに配信されるコード(`pages/` `components/`。`.server.ts` を除く)から、サーバー専用(`void/db`、`@club/db`、`pg`、`void/auth` など)を
+- **ブラウザに配信されるコード(`pages/` `components/`。`.server.ts` を除く)から、サーバー専用(`void/db`、`@club/server`、`pg`、`void/auth` など)を
   import しない**(`architecture/architecture.test.ts` が検出する)。サーバー側の処理は `.server.ts` と `routes/` に置く
 
 権限による出し分けは、`loader` が真偽値(例: `canEdit`)で渡し、ページはそれを見て出す(権限判定のロジックをブラウザに持たせない)。

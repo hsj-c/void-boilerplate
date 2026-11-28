@@ -3,7 +3,7 @@
 機能ごとの作業ノート `docs/work/<機能名>.md`（`<機能名>` は英語のスラッグ。ブランチ名のスラッグと揃える）。
 TDD の 5 フェーズ（`tdd-front-test-outline` → … → `tdd-refactor`）の間で、会話ではなく**このノートに状態を残す**（別のセッションで再開できるように）。
 
-- **画面** = Void Pages（`apps/<app>/pages/`、React、SSR なし）。**サーバー** = API・ドメイン・DB（`routes/`、`packages/core`、`packages/db`）。
+- **画面** = Void Pages（`apps/<app>/pages/`、React、SSR なし）。**サーバー** = API・ドメイン・DB（`routes/`、`packages/server` のモジュール）。
 - コマンドの正本は `CLAUDE.md`「開発の進め方」。
 
 ## テンプレート
@@ -48,15 +48,15 @@ type Props = { classes: { id: string; name: string; gradeFrom: number; gradeTo: 
 
 ### 層の配置
 
-- `core/domain`（純粋関数）/ `core/application`（ユースケース。書き込み・業務ルールを伴う処理）/ `core/ports`（要るデータアクセス）
-- `db/repositories`（ports の実装）/ `db/queries`（画面用の読み取り。ユースケースを通さない）/ 最外周（薄い受け口）
+- `domain`（エンティティ・Port・ドメインエラー・純粋な業務ルール）/ `application`（ユースケース。読み取りも書き込みも通す）
+- `infrastructure/persistence`（Port の実装）/ `presentation`（Valibot のスキーマと handler）/ 最外周（薄い受け口）
 - 拒否条件を伴う状態遷移か（関数群にまとめる）/ 単発の不変条件か
 
 ### 検証を置く層の割り振り
 
 | 検証 | 層 |
 |---|---|
-| 計算・判定（DB 不要） | ① 単体（`core/domain`） |
+| 計算・判定（DB 不要） | ① 単体（`domain`・ユースケース） |
 | ユースケース・リポジトリ・RLS・トランザクション | ② 結合（実 Postgres。ports をモックしない） |
 | 画面の表示・出し分け | ③ コンポーネント（Testing Library） |
 | API の応答・認可・実ブラウザの通し | ④ API / E2E（Playwright） |
