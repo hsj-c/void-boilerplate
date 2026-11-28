@@ -1,6 +1,7 @@
-import { APP_ROLE, ConfigError, hyperdriveName, workerName, type App, type Environment } from './config.mts';
+import { ConfigError } from './ConfigError.mts';
+import { APP_ROLE, hyperdriveName, workerName, type App, type Environment } from './config.mts';
 import { checkHyperdrive } from './hyperdrive.mts';
-import type { Cloudflare, FetchLike } from './cloudflare.mts';
+import type { Cloudflare, FetchLike } from './Cloudflare.mts';
 
 export interface VerifyOptions {
   fetchImpl?: FetchLike;

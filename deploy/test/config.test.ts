@@ -1,8 +1,8 @@
+import { ConfigError } from '../scripts/ConfigError.mts';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   appUrlFromAdmin,
   assertAppRoleUrl,
-  ConfigError,
   hyperdriveName,
   lockStorePath,
   parseOrigin,

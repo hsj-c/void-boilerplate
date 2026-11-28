@@ -1,7 +1,8 @@
+import { ConfigError } from './ConfigError.mts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { appDir, ConfigError } from './config.mts';
+import { appDir } from './config.mts';
 import { runCommand, voidBin, type Runner } from './deploy.mts';
 
 /**

@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
-import { ensureAppRole } from '../scripts/provision-db.mts';
+import { ensureAppRole } from '../scripts/provisionDb.mts';
 
 const BASE = process.env.TEST_DATABASE_URL ?? 'postgresql://postgres:postgres@localhost:54329/club';
 const suffix = `${Date.now()}_${Math.floor(Math.random() * 1e6)}`;

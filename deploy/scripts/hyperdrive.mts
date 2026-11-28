@@ -1,5 +1,6 @@
-import { APP_ROLE, assertAppRoleUrl, ConfigError } from './config.mts';
-import type { Cloudflare, HyperdriveConfig } from './cloudflare.mts';
+import { ConfigError } from './ConfigError.mts';
+import { APP_ROLE, assertAppRoleUrl } from './config.mts';
+import type { Cloudflare, HyperdriveConfig } from './Cloudflare.mts';
 
 export interface EnsureResult {
   config: HyperdriveConfig;

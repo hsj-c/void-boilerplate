@@ -1,3 +1,4 @@
+import { ConfigError } from './ConfigError.mts';
 import path from 'node:path';
 
 export const ENVIRONMENTS = ['dev', 'stg', 'prod'] as const;
@@ -37,8 +38,6 @@ export function lockStorePath(root: string, env: Environment, app: App): string 
 export function lockWorkPath(root: string, app: App): string {
   return path.join(appDir(root, app), 'void.lock.json');
 }
-
-export class ConfigError extends Error {}
 
 export function requireVars(source: Record<string, string | undefined>, names: readonly string[]): void {
   const missing = names.filter((n) => !source[n]);

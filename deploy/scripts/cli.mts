@@ -1,8 +1,8 @@
+import { ConfigError } from './ConfigError.mts';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   APPS,
-  ConfigError,
   hyperdriveName,
   isApp,
   isEnvironment,
@@ -11,9 +11,9 @@ import {
   type App,
   type Environment,
 } from './config.mts';
-import { Cloudflare } from './cloudflare.mts';
+import { Cloudflare } from './Cloudflare.mts';
 import { ensureHyperdrive } from './hyperdrive.mts';
-import { ensureAppRole } from './provision-db.mts';
+import { ensureAppRole } from './provisionDb.mts';
 import { deploy, migrate, putSecret } from './deploy.mts';
 import { verifyDeployment } from './verify.mts';
 

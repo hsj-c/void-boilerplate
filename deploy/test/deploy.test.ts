@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { lockStorePath, lockWorkPath } from '../scripts/config.mts';
 import { deploy, migrate, putSecret, sanitizedEnv, type Runner } from '../scripts/deploy.mts';
-import { fakeCloudflare, good } from './fake-cloudflare.ts';
+import { fakeCloudflare, good } from './fakeCloudflare.ts';
 
 const CF_ENV = { CLOUDFLARE_API_TOKEN: 't', CLOUDFLARE_ACCOUNT_ID: 'a' };
 let root: string;

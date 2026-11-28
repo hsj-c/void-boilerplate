@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { Cloudflare, CloudflareError, type FetchLike } from '../scripts/cloudflare.mts';
+import { Cloudflare, CloudflareError, type FetchLike } from '../scripts/Cloudflare.mts';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 

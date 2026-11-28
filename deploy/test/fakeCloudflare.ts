@@ -1,4 +1,4 @@
-import type { Cloudflare, HyperdriveConfig } from '../scripts/cloudflare.mts';
+import type { Cloudflare, HyperdriveConfig } from '../scripts/Cloudflare.mts';
 
 /** Cloudflare クライアントの最小の偽物（メモリ上の Hyperdrive 一覧） */
 export function fakeCloudflare(initial: HyperdriveConfig[] = []) {

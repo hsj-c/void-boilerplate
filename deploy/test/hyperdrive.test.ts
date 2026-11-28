@@ -1,7 +1,8 @@
+import { ConfigError } from '../scripts/ConfigError.mts';
 import { describe, expect, it } from 'vite-plus/test';
-import { ConfigError } from '../scripts/config.mts';
+
 import { checkHyperdrive, ensureHyperdrive } from '../scripts/hyperdrive.mts';
-import { fakeCloudflare, good } from './fake-cloudflare.ts';
+import { fakeCloudflare, good } from './fakeCloudflare.ts';
 
 const APP_URL = 'postgresql://app_user:pw@h.example.com/club';
 

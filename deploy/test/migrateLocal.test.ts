@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 import type { Runner } from '../scripts/deploy.mts';
-import { migrateLocal } from '../scripts/migrate-local.mts';
+import { migrateLocal } from '../scripts/migrateLocal.mts';
 
 const ENV = 'DATABASE_URL=postgresql://app_user:a@h/db\nDATABASE_URL_ADMIN=postgresql://app_admin:b@h/db\nOTHER=1\n';
 let root: string;
