@@ -48,8 +48,8 @@ importers:
         specifier: 11.19.0
         version: 11.19.0(@cloudflare/workers-types@5.20261125.1)(@voidzero-dev/vite-plus-core@8.3.8000(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))
       hono:
-        specifier: ^4.11.9
-        version: 4.13.22
+        specifier: ^4.13.23
+        version: 4.13.23
       react:
         specifier: ^19.2.4
         version: 19.3.1
@@ -124,8 +124,8 @@ importers:
         specifier: 11.19.0
         version: 11.19.0(@cloudflare/workers-types@5.20261125.1)(@voidzero-dev/vite-plus-core@8.3.8000(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))
       hono:
-        specifier: ^4.11.9
-        version: 4.13.22
+        specifier: ^4.13.23
+        version: 4.13.23
       react:
         specifier: ^19.2.4
         version: 19.3.1
@@ -2582,8 +2582,8 @@ packages:
     resolution: {integrity: sha512-KmXvQAXwcAHV+muzbIwoJ23niEB5nMoDVr9WcRkU8mvjUECm/1+7v4Jgp7P7a+H6MLFrh+vXrGonGrGS+RQfkA==}
     engines: {node: '>=16.9.0'}
 
-  hono@4.13.22:
-    resolution: {integrity: sha512-wncKd5/40Pj8grx0RZ2fgNIicFEmVFwIHT5UFLTnphR8I6AQWFf9c2JoM6ZJ9g8y4pMzg3sNlCVNe0m2Yclg0Q==}
+  hono@4.13.23:
+    resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
     engines: {node: '>=16.9.0'}
 
   iconv-lite@0.7.3:
@@ -4873,7 +4873,7 @@ snapshots:
 
   hono@4.13.19: {}
 
-  hono@4.13.22: {}
+  hono@4.13.23: {}
 
   iconv-lite@0.7.3:
     dependencies:

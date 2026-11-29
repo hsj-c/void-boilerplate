@@ -14,7 +14,7 @@
     "@club/server": "workspace:*",
     "@club/shared": "workspace:*",
     "@sentry/cloudflare": "11.19.0",
-    "hono": "^4.11.9",
+    "hono": "^4.13.23",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "valibot": "1.5.0"
