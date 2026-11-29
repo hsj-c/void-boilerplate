@@ -32,11 +32,11 @@ vp check             # 整形・リント・型
 原則ごとに次の観点で見る:
 
 **層の責務(S・D)** — `CLAUDE.md`「レイヤー構成」と `.claude/rules/architecture.md` に照らして、本来の層からはみ出したコード:
-- 最外周(ルートのハンドラ・ページの `loader` / `action`)に残った、データの組み立てロジックや業務ルール判定(→ `core/domain` の純粋関数へ。書き込みなら `core/application` のユースケースへ)
+- 最外周(ルートのハンドラ・ページの `loader` / `action`)に残った、データの組み立てロジックや業務ルール判定(→ 該当モジュールの `domain` の純粋関数へ。流れを伴うなら `application` のユースケースへ)
 - `domain` に入り込んだ、I/O・`tx` / `db`・時刻の直接参照(→ 値を引数で受け取る形に。`architecture/architecture.test.ts` で機械的に検出できる)
-- ユースケースに入り込んだ、`tx` / Drizzle の直接参照(→ ports 経由に。`db/repositories` へ)
-- 画面用の読み取りを、ユースケースにしてしまっているもの(→ `db/queries` を直接呼ぶ形へ。YAGNI)
-- `void/db` の `db` をハンドラで直接使っている箇所(→ `c.get('tx')`。詰まる原因になる)
+- ユースケースに入り込んだ、`tx` / Drizzle の直接参照(→ Port 経由に。`infrastructure/persistence` のリポジトリへ)
+- 読み取りを、ユースケースを通さずに、直接クエリしているもの(→ ユースケース(`ListXxxUseCase`)を通す。RLS は、`begin` の中でだけ読ませる)
+- `void/db` の `db` をハンドラで直接使っている箇所(→ `clientManager.getClient()`。詰まる原因になる)
 - 肥大化した React コンポーネント(複数責務・分岐の増加。`tdd-front-impl` の分割基準を参照)
 - ブラウザに配信されるコード(`pages/` `components/`)からのサーバー専用の import(アーキテクチャテストが検出する)
 

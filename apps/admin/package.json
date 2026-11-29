@@ -12,8 +12,7 @@
     "db:generate": "void db generate"
   },
   "dependencies": {
-    "@club/core": "workspace:*",
-    "@club/db": "workspace:*",
+    "@club/server": "workspace:*",
     "@club/shared": "workspace:*",
     "@sentry/cloudflare": "11.19.0",
     "hono": "^4.11.9",

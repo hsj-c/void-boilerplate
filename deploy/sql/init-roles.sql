@@ -1,5 +1,5 @@
 -- アプリ用ロール（RLS を強制される一般ロール）と管理用ロール（マイグレーション・Cron・Queue consumer 用）
--- ローカル / CI 用の固定パスワード。本番・stg・dev のクラウド環境では deploy/scripts/provision-db.mts が別途作成する。
+-- ローカル / CI 用の固定パスワード。本番・stg・dev のクラウド環境では deploy/scripts/provisionDb.mts が別途作成する。
 CREATE ROLE app_user LOGIN PASSWORD 'app_user' NOBYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE;
 CREATE ROLE app_admin LOGIN PASSWORD 'app_admin' BYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE;
 GRANT CONNECT ON DATABASE club TO app_user, app_admin;

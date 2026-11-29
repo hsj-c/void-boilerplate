@@ -25,41 +25,77 @@ interface PackageRule {
 }
 
 /**
- * packages/* は Void・Hono・React に依存させない（フレームワーク非依存。CLAUDE.md「Void の使い方」）。
- * 依存の向き: apps → core / db / line / stripe → shared（内側は外側を知らない）
+ * packages/* は Void・React に依存させない（フレームワーク非依存。CLAUDE.md「Void の使い方」）。
+ * 依存の向き: apps → server → shared（内側は外側を知らない）。
+ * server の中は、層ごとの規則（下の `SERVER_LAYERS`）で、依存の向きを守る。
  */
-/** core の内部の層。内側（domain）は外側（ports → application）を知らない */
-const CORE_LAYERS = ['domain', 'ports', 'application'] as const;
-const CORE_FORBIDDEN: Record<string, readonly string[]> = {
-  domain: ['ports', 'application'],
-  ports: ['application'],
-  application: [],
-};
-
-function coreLayerOf(root: string, file: string): string | undefined {
-  const relative = path.relative(path.join(root, 'packages/core/src'), file).split(path.sep)[0] ?? '';
-  return (CORE_LAYERS as readonly string[]).includes(relative) ? relative : undefined;
-}
-
 export const PACKAGE_RULES: readonly PackageRule[] = [
   { dir: 'packages/shared/src', allow: ['valibot'], why: 'shared は最も内側（valibot のみ）' },
-  {
-    dir: 'packages/core/src',
-    allow: ['@club/shared', '@internationalized/date'],
-    why: 'core は純粋関数。I/O・フレームワーク・DB に依存しない（日付計算の @internationalized/date は純粋なので可）',
-  },
-  {
-    dir: 'packages/db/src',
-    allow: ['@club/shared', '@club/core', 'drizzle-orm', 'drizzle-orm/*'],
-    why: 'db は shared / core（ports の実装）/ Drizzle のみ（Void に依存させない）',
-  },
-  { dir: 'packages/line/src', allow: ['@club/shared', '@club/core'], why: 'line は shared / core のみ' },
-  {
-    dir: 'packages/stripe/src',
-    allow: ['@club/shared', '@club/core', 'stripe'],
-    why: 'stripe は shared / core / stripe のみ',
-  },
 ];
+
+/** 依存のない純粋な共有。domain が import してよい（外部ライブラリを import しない） */
+const PURE_SHARED_FILES = ['packages/shared/src/permissions.ts'];
+
+type Layer = 'domain' | 'application' | 'infrastructure' | 'presentation' | 'di';
+
+interface LayerRule {
+  /** 外部パッケージ・ワークスペースパッケージ（相対パスは、下の `relative` で検査する） */
+  externals: readonly string[];
+  /** 相対パスで import してよい層（同じモジュール、または shared の中） */
+  relative: readonly Layer[];
+  why: string;
+}
+
+/**
+ * server の層（参考: Presentation / Infrastructure → Application → Domain。外 → 内）。
+ * - Domain: 標準ライブラリ・純粋なライブラリ（Valibot・@internationalized/date）・依存のない共有（`@club/shared/permissions`）だけ。HTTP・DB・フレームワークを一切知らない
+ * - Application: Domain だけ。HTTP を意識しない
+ * - Infrastructure: Domain（Port を実装する）+ Drizzle。Application・Presentation・Hono は不可
+ * - Presentation: Application + Domain + Valibot / Hono。Drizzle・Infrastructure を直接使わない
+ * - di: 組み立て（composition root）。すべての層を import してよい
+ */
+const SERVER_LAYERS: Record<Layer, LayerRule> = {
+  domain: {
+    // I/O・フレームワークに依存しない、純粋なライブラリだけ（Valibot = 検証、@internationalized/date = 日付）。足すときは、ここに明示する
+    externals: ['valibot', '@internationalized/date', '@club/shared/permissions'],
+    relative: ['domain'],
+    why: 'domain は標準ライブラリ・純粋なライブラリ（Valibot・@internationalized/date）・依存のない共有（@club/shared/permissions）だけ。HTTP・DB・フレームワークを知らない',
+  },
+  application: { externals: [], relative: ['domain', 'application'], why: 'application は domain だけを知る' },
+  infrastructure: {
+    externals: ['drizzle-orm', 'drizzle-orm/*'],
+    relative: ['domain', 'infrastructure'],
+    why: 'infrastructure は domain（Port の実装）と Drizzle だけ。application / presentation / Hono を知らない',
+  },
+  presentation: {
+    externals: ['valibot', 'hono', 'hono/*'],
+    relative: ['domain', 'application', 'presentation'],
+    why: 'presentation は application と domain を知る。infrastructure / Drizzle を直接使わない',
+  },
+  di: {
+    externals: [],
+    relative: ['domain', 'application', 'infrastructure', 'presentation', 'di'],
+    why: 'di は組み立てだけ',
+  },
+};
+
+const LAYERS = Object.keys(SERVER_LAYERS) as Layer[];
+
+interface Place {
+  /** `shared` / `modules/<名前>` / `di` */
+  scope: string;
+  layer: Layer;
+}
+
+/** packages/server/src の中のファイル（または、その import 先）の、置き場所（スコープと層）。テスト・層に属さないものは undefined */
+function placeOf(srcRoot: string, file: string): Place | undefined {
+  const parts = path.relative(srcRoot, file).split(path.sep);
+  if (parts[0] === 'di') return { scope: 'di', layer: 'di' };
+  const scopeLength = parts[0] === 'modules' ? 2 : parts[0] === 'shared' ? 1 : 0;
+  if (scopeLength === 0) return undefined;
+  const layer = parts[scopeLength] as Layer;
+  return LAYERS.includes(layer) ? { scope: parts.slice(0, scopeLength).join('/'), layer } : undefined;
+}
 
 /** ブラウザに配信されるコード（pages / components）が import してはいけないサーバー専用のもの */
 export const CLIENT_FORBIDDEN: readonly string[] = [
@@ -75,9 +111,8 @@ export const CLIENT_FORBIDDEN: readonly string[] = [
   'drizzle-orm',
   'drizzle-orm/*',
   'stripe',
-  '@club/db',
-  '@club/stripe',
-  '@club/line',
+  '@club/server',
+  '@club/server/*',
 ];
 
 const WORKSPACE_APPS = ['admin', 'liff'];
@@ -109,19 +144,61 @@ export function findViolations(root: string): Violation[] {
         if (specifier.startsWith('.')) {
           if (relativeEscapes(file, specifier, packageRoot))
             add(file, specifier, `${rule.dir}: 他パッケージを相対パスで import しない`);
-          if (rule.dir === 'packages/core/src') {
-            const from = coreLayerOf(root, file);
-            const to = coreLayerOf(root, path.resolve(path.dirname(file), specifier));
-            if (from && to && CORE_FORBIDDEN[from]?.includes(to)) {
-              add(file, specifier, `packages/core: ${from}/ は ${to}/ を知らない（内側は外側に依存しない）`);
-            }
-          }
           continue;
         }
         if (isZod(specifier)) continue; // zod は下の全体のルールで 1 回だけ報告する
         if (!anyMatch(specifier, rule.allow)) add(file, specifier, `${rule.dir}: ${rule.why}`);
       }
     }
+  }
+
+  // server: 層ごとの規則（domain / application / infrastructure / presentation / di）と、モジュール間・shared → modules の禁止
+  const serverRoot = path.join(root, 'packages/server');
+  const serverSrc = path.join(serverRoot, 'src');
+  for (const file of listSourceFiles(serverSrc)) {
+    if (isTestFile(file)) continue;
+    const from = placeOf(serverSrc, file);
+    for (const specifier of imports(file)) {
+      if (isZod(specifier)) continue;
+      if (specifier.startsWith('.')) {
+        if (relativeEscapes(file, specifier, serverRoot)) {
+          add(file, specifier, 'packages/server: 他パッケージを相対パスで import しない');
+          continue;
+        }
+        const to = from && placeOf(serverSrc, path.resolve(path.dirname(file), specifier));
+        if (!from || !to) continue;
+        const rule = SERVER_LAYERS[from.layer];
+        const sameOrShared = to.scope === from.scope || to.scope === 'shared';
+        if (from.scope !== 'di' && !sameOrShared) {
+          add(
+            file,
+            specifier,
+            `packages/server: ${from.scope} は ${to.scope} を直接 import しない（モジュール同士は独立。shared は、モジュールを知らない）`,
+          );
+        } else if (!rule.relative.includes(to.layer)) {
+          add(file, specifier, `packages/server/${from.layer}: ${rule.why}（${to.layer} は import できない）`);
+        }
+        continue;
+      }
+      const externals = from
+        ? SERVER_LAYERS[from.layer].externals
+        : ['valibot', 'drizzle-orm', 'drizzle-orm/*', '@club/shared', '@club/shared/*'];
+      if (!anyMatch(specifier, externals)) {
+        add(
+          file,
+          specifier,
+          `packages/server${from ? `/${from.layer}` : ''}: ${from ? SERVER_LAYERS[from.layer].why : '層に属さないファイルは、valibot / drizzle-orm / @club/shared だけ'}`,
+        );
+      }
+    }
+  }
+
+  // 依存のない純粋な共有（domain が import してよい）は、何も import しない
+  for (const relativeFile of PURE_SHARED_FILES) {
+    const file = path.join(root, relativeFile);
+    if (!fs.existsSync(file)) continue;
+    for (const specifier of imports(file))
+      add(file, specifier, `${relativeFile}: 依存のない純粋な共有は、何も import しない（domain が import するため）`);
   }
 
   for (const app of WORKSPACE_APPS) {

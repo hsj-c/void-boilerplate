@@ -10,7 +10,7 @@
 |---|---|
 | 0. Void の検証 | 完了（条件付き採用。[`docs/void-spike-result.md`](./docs/void-spike-result.md)） |
 | 1. モノレポ雛形・CI・環境 | 雛形・スクリプト・CI は完了。**クラウド上の dev / stg / prod は未作成**（Neon・Hyperdrive・GitHub Environments は承認のうえ別途） |
-| 2. DB スキーマ・RLS・テナントミドルウェア | `tenant`・`site` と RLS は完了。**マスタのテーブルとテナントミドルウェアは未着手** |
+| 2. DB スキーマ・RLS・テナントミドルウェア | `tenant`・`site`、RLS、組織 → `tenant_id` の引き当て、テナントトランザクション、ミドルウェア、権限カタログ・認可の純粋関数は完了。**マスタのテーブルは未着手**。ミドルウェアが使う「アクティブな組織」は、認証（フェーズ 3）で差し替える（いまは常に 401） |
 | 3 以降 | 未着手（認証、マスタ管理、会員、スケジュール、イベント、請求・Stripe、LINE、LIFF） |
 
 ### 導入済み
@@ -20,10 +20,12 @@
 | フレームワーク・ツールチェーン | Void 1.12.0（固定）、Vite+（`vp` 1.7.0）、pnpm 10、Node 24.22 |
 | UI | React（SSR なし）、React Aria Components、Tailwind CSS 4（`components/ui/` に薄いラッパー） |
 | DB | PostgreSQL 18（ローカルは `postgres:18`）、Drizzle。主キーは **UUID v7（DB の `uuidv7()` で採番**。ID ライブラリは使わない） |
-| テナント分離 | RLS（アプリ用 `app_user` は強制、管理用 `app_admin` はバイパス）、`withTenant`（トランザクション + `set_config`）。テナント未設定は失敗する（安全側） |
+| テナント分離 | RLS（アプリ用 `app_user` は強制、管理用 `app_admin` はバイパス）。書籍「DDD ハンズオン」の方式のトランザクション管理（`ITransactionManager` / `DrizzleTransactionManager` / `DrizzleClientManager`）。ミドルウェアがリクエストごとに `new` し、ユースケースが `begin` で張る（開始直後に、組織 ID → `tenant_id` を `SECURITY DEFINER` の関数で引いて RLS に設定）。テナント未設定は失敗する（安全側）|
+| 権限 | 設計は [`docs/design/permissions.md`](./docs/design/permissions.md)。権限カタログ・標準ロール（`packages/shared`）、認可の純粋関数（`packages/server` の `modules/authorization`） |
 | バリデーション | Valibot（Zod は直接使わない） |
-| 日付 | `@internationalized/date`（`packages/core` の `domain/date.ts`。Asia/Tokyo の日付境界） |
+| 日付 | domain の `jstDate.ts`（`@internationalized/date`。Asia/Tokyo の日付境界・月の加算・曜日。React Aria の日付部品と型が揃う） |
 | テスト | Vitest（`vp test`）、Testing Library + happy-dom、実 Postgres の結合テスト、`fast-check`（性質ベース）、依存方向のテスト |
+| アーキテクチャ | `packages/server` の、モジュール単位のレイヤード（`modules/<名前>/{domain,application,infrastructure,presentation}`）。**`site` モジュール**（`CreateSiteUseCase` / `ListSitesUseCase`、`SiteDrizzleRepository` / `SiteInMemoryRepository`、Valibot のスキーマと handler、`GET` / `POST /api/sites`）が手本。層の依存・ファイル名・`begin` の使い方は、`architecture/` が検査する |
 | 品質 | `vp check`（Oxfmt + Oxlint + 型）、Lefthook（コミット前に検査）、gitleaks（CI） |
 | 依存の更新 | Dependabot（毎週月曜。`void` と `@void/*` は対象外） |
 | 開発環境 | Docker Compose（admin・liff・Postgres・管理用 `tools`）を `make` で操作 |
@@ -37,7 +39,7 @@
 | `site` | 拠点（会場・教室）。テナントの配下。テナント内で名前は一意 |
 
 - マイグレーションは `apps/admin/db/migrations`（`make generate` で生成し、テナントに属するテーブルは末尾に `tenantTableRlsSql` の RLS を追記する）。
-- **全テーブルの RLS 漏れは、`packages/db/test/schema.integration.test.ts` が検出する**（実際のマイグレーションを空の DB に適用して検査）。
+- **全テーブルの RLS 漏れは、`packages/server/src/shared/tests/integration/schema.integration.test.ts` が検出する**（実際のマイグレーションを空の DB に適用して検査）。
 - `make seed` は、サンプルのクラブ 2 つと拠点を入れる（テナント分離を手で確かめるため。実在の個人情報は使わない）。
 
 ### 検証済み・未検証
@@ -170,6 +172,8 @@ vp run db:migrate                                     # ローカル DB へマ�
 | `uuidv7() does not exist` | Postgres が 17 以下。ローカルは `postgres:18`（`docker-compose.dev.yml`）。古いボリューム・コンテナが残っていたら `make db-down` → `make db-up` |
 | コミットが「ホストに node_modules がありません」で止まる | 手順 4 を行う（ホストで `vp install`） |
 | コミットが整形・リントの違反で止まる | `make fix`（または `vp check --fix`）で直して、`git add` し直す |
+| 開発サーバーのログに `Migration error: permission denied for schema public` | 無害。開発サーバーの起動時に、Void がアプリ用ロールでマイグレーションを試して失敗するだけ（マイグレーションは `make migrate` が管理用ロールで適用する） |
+| 開発サーバーが `Failed to load url …/.void/entry.ts`（ホストの絶対パス）で失敗する | `.void` がホストとコンテナで共有されていた場合の症状。いまは、コンテナ専用のボリュームに分けてある。`make down` → `make up` で直る |
 | `make db-reset` / `make seed` の後にアプリが古い | 自動で再起動される。されなければ `make restart` |
 | 最初からやり直したい | `make clean`（`node_modules` のボリュームを削除）→ `make up` → `make seed`（DB は、コンテナを消すと空になるので、`make migrate` か `make seed` が要る） |
 
@@ -235,12 +239,21 @@ Docker のコマンドは `make`（`make help`）、アプリのコマンド（�
 ## 構成
 
 ```
-apps/admin     管理画面 + 管理 API（1 Worker）。マイグレーションを所有する
+apps/admin     管理画面 + 管理 API（1 Worker）。マイグレーションを所有する。routes は、モジュールの presentation を呼ぶ薄い接着
 apps/liff      保護者向け LIFF + 保護者用 API（1 Worker）。常に --skip-migrations でデプロイ
-packages/      db, core, shared, line, stripe（Void に依存させない）
+packages/
+  server/      サーバーの本体（Void・React に依存しない）
+    src/shared/       全モジュール共通（domain: エラー・値オブジェクト・ITransactionManager / application: UseCase /
+                      infrastructure/db: Drizzle・トランザクション・RLS・schema / presentation: エラー → HTTP / tests）
+    src/modules/<名前>/  モジュール（site が手本）: domain / application / infrastructure / presentation / tests
+    src/di/           リクエストごとの組み立て（手で new。DI コンテナなし）
+  shared/      ブラウザにも配信される Valibot スキーマ・型・定数（permissions.ts は、依存のない純粋な定数）
 deploy/        環境（dev / stg / prod）ごとの lock、デプロイスクリプト
+architecture/  層の依存方向・ファイル名・begin の使い方を、機械的に守るテスト
 .github/       CI、プロビジョニング、デプロイ
 ```
+
+依存は、必ず**外 → 内**（Presentation / Infrastructure → Application → Domain）。**Domain・Application は、HTTP を一切意識しない**。詳細は `CLAUDE.md`「レイヤー構成」と `.claude/rules/architecture.md`。
 
 ## 環境（dev / stg / prod）
 

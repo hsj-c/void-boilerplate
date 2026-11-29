@@ -1,9 +1,9 @@
+import { ConfigError } from './ConfigError.mts';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
   appDir,
-  ConfigError,
   hyperdriveName,
   lockStorePath,
   lockWorkPath,
@@ -12,7 +12,7 @@ import {
   type App,
   type Environment,
 } from './config.mts';
-import { Cloudflare } from './cloudflare.mts';
+import { Cloudflare } from './Cloudflare.mts';
 import { checkHyperdrive } from './hyperdrive.mts';
 import { verifyDeployment } from './verify.mts';
 

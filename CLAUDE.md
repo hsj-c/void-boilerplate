@@ -23,7 +23,7 @@
 - DB：Neon（PostgreSQL）+ Drizzle（`void/db`）。本番は Hyperdrive 経由。**D1 は使わない**
 - 管理者認証：Better Auth（organization プラグイン：クラブ＝組織、コーチ・事務＝メンバー）。`better-auth` はアプリの直接依存にする
 - 保護者認証：LIFF IDトークンをサーバーで検証 → 自前セッション発行
-- 決済：Stripe Connect（Standardアカウント、Direct charges、application fee）
+- 決済：Stripe Connect（**Express アカウント。プラットフォームが保護者から集金し、各クラブへ送金する**。Destination charges か Separate charges and transfers かは、フェーズ 8 で決める。application fee）。クラブに Stripe の知識を要求しないため。**制度面・責任面は確認待ち**（下の「Stripe」）
 - 管理画面：React（Void Pages のルーティング、**SSR なし**：各ページの `.server.ts` で `export const ssr = false`）+ TanStack Query / Form / Table + **React Aria Components**
 - 保護者画面：LIFF（Void + React、同じく SSR なし）、管理画面とは別アプリ・別 Worker
 - UI 部品：**React Aria Components（RAC）+ Tailwind CSS**（RAC は Adobe 製。スタイル無しのアクセシブルな部品で、カレンダー・日付ピッカー・テーブル・コンボボックスを含み、ロケールとモバイルのタッチ操作に強い）。選定の根拠は、日付・カレンダー中心の業務アプリで、モバイル（LIFF）と国際化が要ること。代償は、Radix 系（shadcn/ui）より大きいこと（ダイアログ + セレクトで gzip 約 +56 KB 対 +30 KB、日付ピッカーで +74 KB。実測）と、見た目を自前で作ること。**shadcn/ui など、他の UI ライブラリは導入しない**
@@ -36,8 +36,8 @@
 - モノレポ：pnpm **10 以上**（Void スターターの `pnpm-workspace.yaml` は pnpm 8 で読めない）。**操作は `vp` に統一する**（`vp install` / `vp run` / `vp test`）。`vp` は `package.json` の `packageManager`（`pnpm@10.34.9`）に従い pnpm を自動で選ぶ（PATH の pnpm は使わない）。CI は `voidzero-dev/setup-vp`（コミットで固定。`v1` タグは更新されないので使わない）
 - テスト：Vitest（**`vp test`**、テストは `vite-plus/test` から import する。`vitest` を別途入れない：Vite+ が vitest 5.1 を取り込むため、二重化するとバージョンがずれる）、E2E は Playwright
 - 監視・CI：Sentry（`@sentry/cloudflare`。**パッケージは導入済みだが、Void への組み込みは未検証**＝最初の機能で、Void のワーカーのエントリと合わせて確認する）、GitHub Actions + `void deploy`（dev / stg / prod）。直接デプロイのログはライブテールのみで履歴が残らないため、Sentry を必須とする
-- 日付：**計算は `@internationalized/date`**（`packages/core` の `domain/date.ts`。React Aria の日付部品と型が揃う。日本は夏時間がないので Asia/Tokyo 固定）、表示は標準の `Intl`。「日付」（練習日・誕生日・請求月）は Postgres の `date` 型、時刻だけ `timestamptz`。date-fns は、足りない計算が出たときだけ足す
-- テストの補助：`fast-check`（性質ベース。`packages/core`。請求・割引・学年・日付の境界）、`drizzle-seed` と `@faker-js/faker`（`make seed` の中身。`apps/admin`。実在の個人情報は使わない）
+- 日付：**計算は domain の `jstDate.ts`**（`@internationalized/date`。I/O・フレームワークに依存しない純粋なライブラリ。日本は夏時間がなく Asia/Tokyo 固定。月の加算・曜日・解析もライブラリに任せる）、表示は標準の `Intl`。返す型は `CalendarDate` で、React Aria の日付部品と、そのまま使える。「日付」（練習日・誕生日・請求月）は Postgres の `date` 型、時刻だけ `timestamptz`。date-fns は、足りない計算が出たときだけ足す
+- テストの補助：`fast-check`（性質ベース。`packages/server`・`packages/shared`。請求・割引・学年・日付の境界）、`drizzle-seed` と `@faker-js/faker`（`make seed` の中身。`apps/admin`。実在の個人情報は使わない）
 - 依存の更新：**Dependabot**（`.github/dependabot.yml`。毎週月曜、グループ化）。`void` と `@void/*` は対象外（リリースノートと回帰確認の後に手で上げる）。PostgreSQL のメジャー（Docker）も手で決める
 - 秘密情報の混入検査：gitleaks（CI は `gitleaks-action` をコミット固定。ローカルは Lefthook が、入っていれば実行する。入れる: `brew install gitleaks`）
 
@@ -51,11 +51,16 @@ apps/
   admin/        管理画面 + 管理API（1 Worker）
   liff/         保護者向け LIFF + 保護者用API（1 Worker）
 packages/
-  db/           Drizzle スキーマ（正本）、repositories（ports の実装）、queries（読み取り用）、テナントトランザクションヘルパ、RLS の SQL
-  core/         domain（純粋関数: 請求計算・割引・振替など）/ ports（データアクセスの interface）/ application（ユースケース）。フレームワーク非依存
-  shared/       Valibot スキーマ、型、定数
-  line/         LINE Messaging API / IDトークン検証クライアント
-  stripe/       Stripe Connect ラッパ
+  server/       サーバーの本体（Void・React に依存しない）。src/ の中:
+    shared/       全モジュール共通。domain（エラー・値オブジェクト・ITransactionManager）/ application（UseCase）/ infrastructure/db（Drizzle のスキーマ・クライアント・トランザクション・RLS の SQL）/ presentation（エラー → HTTP）/ tests（helpers・unit・integration）
+    modules/<名前>/  モジュール（1 業務領域 = 1 フォルダ。`site` が手本で、新しいモジュールは、この形を複製する）
+      domain/         エンティティ・Port（I〇〇Repository）・ドメインエラー・業務ルール（純粋）
+      application/    dto/（Input・Output の型）と useCases/（クラス。UseCase<Input, Output>）
+      infrastructure/ persistence/（Drizzle 実装・InMemory 実装）、外部サービスのクライアント（LINE・Stripe）
+      presentation/   schemas.ts（Valibot）と〇〇Handlers.ts（HTTP の入出力）
+      tests/          unit / integration
+    di/           リクエストごとの組み立て（手で new。DI コンテナなし）
+  shared/       ブラウザにも配信される: Valibot スキーマ・型・定数。permissions.ts は、依存のない純粋な定数（domain が import できる）
 deploy/
   <env>/<app>/  環境（dev / stg / prod）× アプリごとの void.lock.json（コミットする）
   scripts/      環境切替・マイグレーション・Hyperdrive 作成・デプロイ後検証のスクリプト（`cli.mts`）
@@ -75,18 +80,19 @@ spike/                  検証用コード（本実装に持ち込まない。�
 ## 必ず守る設計ルール
 
 ### Void の使い方
-- Void は「ルーティング・リソース定義・マイグレーション・デプロイ」の層として使う。ドメインロジックは `packages/core` に置き Void に依存させない
+- Void は「ルーティング・リソース定義・マイグレーション・デプロイ」の層として使う。ドメインロジックは `packages/server` の各モジュールの `domain` に置き、Void に依存させない
 - Void の仕組みで書けない処理（テナントトランザクション、Webhook の生ボディ検証など）は、Void が露出する Hono コンテキストで素直に書く。抽象化と戦うようなハックが必要になったら、手を止めて報告する
 - Void のバージョンは固定し、更新時は GitHub のリリースノートとドキュメントの差分を確認してから上げる。更新後は `spike/regress.sh` 相当の回帰確認（テナント分離、トランザクション、Webhook、Queue / Cron、デプロイ）を必ず通す
 - ドキュメントは `node_modules/void/docs/`（同梱）と `https://void.cloud/<パス>.md`（最新）。同梱版は固定バージョンのものなので、挙動を疑うときはソース（`node_modules/void/dist`）も確認する
-- テストは `vp test`（Vitest。Node 上で動き Worker を起動しない）。バインディングは `vi.mock` で差し替える。RLS・トランザクションのテストは `packages/db` から実 Postgres（Neon ブランチ）へ直接接続して行う
+- テストは `vp test`（Vitest。Node 上で動き Worker を起動しない）。バインディングは `vi.mock` で差し替える。RLS・トランザクションのテストは `packages/server` から実 Postgres（Neon ブランチ）へ直接接続して行う
 
 ### テナント分離
 - テナントに属する全テーブルに `tenant_id` を持たせ、Postgres の RLS で絞る（`ENABLE ROW LEVEL SECURITY` + `USING` / `WITH CHECK`）
 - リクエストごとにトランザクションを開始し `set_config('app.tenant_id', ..., true)`（= `SET LOCAL`）を設定する。これは全 API 共通のミドルウェアで一箇所に行う。ミドルウェアはパス判定で Webhook（`/api/stripe/webhook`、`/webhook/line/*`）、`/api/auth/*`、ヘルスチェックを除外する
-- **トランザクション中のハンドラは `c.get('tx')` だけを使い、`void/db` の `db` を直接使わない**。Void の `db` はリクエスト単位の `max: 1` のプールで、トランザクションがその唯一の接続を握るため、`db` を使うと応答が返らなくなる（検証済み。ドキュメント未記載）。`packages/core` や `packages/db` のヘルパにも `tx` を引数で渡す
+- **トランザクションは `ITransactionManager`（`packages/server` の `shared/domain`。Port）で管理する**（書籍「DDD ハンズオン」のトランザクション管理の方式。Prisma を Drizzle に置き換えたもの）。実装は `packages/server` の `shared/infrastructure/db` の `DrizzleTransactionManager`（`begin(callback)` が `db.transaction` を張り、`DrizzleClientManager` に `tx` をセットしてからコールバックを実行し、終わると `db` に戻す）。リポジトリは、`ClientManager` をコンストラクタで受け取り、各メソッドの冒頭で `clientManager.getClient()` を呼ぶ（`begin` の中なら `tx`）。ユースケースは、`begin` のコールバックの中でリポジトリを呼ぶだけで、`tx` を知らない。書籍からの変更は 3 つだけ: ①`begin` の第 3 引数 `setup`（トランザクション開始直後に、RLS のテナントを設定する `setTenantByOrganization`）②リセットを `finally` にした（例外でも `db` に戻す）③入れ子・並行の `begin` を禁止（`TransactionAlreadyActiveError`）。**クラスの `new` は、リクエストごとにミドルウェアで行う**（Workers は 1 つのアイソレートで並行してリクエストを処理するので、シングルトンに「いまのトランザクション」を持たせると、別のリクエストの `tx` を使ってしまう。実測済み）。**`begin` の入れ子・並行は禁止**（新しいトランザクションを張ろうとし、`max: 1` のプールでは詰まる）: **1 ユースケース = 1 回の `begin`**。ユースケースから別のユースケースを呼ぶときは、共通の処理を、`begin` を含まない関数に出す。並行して処理するとき（Queue のメッセージなど）は、処理ごとに `ClientManager` と `TransactionManager` を `new` する。**3 層で止める**: ①実行時: `TransactionAlreadyActiveError`（間接の入れ子・並行も止まる）②CI: `architecture/transactions.ts`（字面の入れ子と、`Promise.all` の中の `begin` を、AST で検出。テストは対象外）③編集時: Oxlint の `no-restricted-imports`（`void/db` の値の import を、最外周（ミドルウェア・ヘルスチェック・`db/`・`queues/`・`crons/`）以外で禁止）`begin` の外のクエリは、テナントがないので、RLS で失敗する（安全側）。読み取りも `begin` の中で行う
+- **Void の `db` を、ハンドラ・リポジトリが直接使わない**（`void/db` の `db` はリクエスト単位の `max: 1` のプールで、トランザクションがその唯一の接続を握るため、使うと応答が返らなくなる。検証済み。ドキュメント未記載）。`clientManager.getClient()` だけを使う
 - **トランザクション中に Better Auth の API（`getAuth(c).api.*` など DB に触れるもの）を呼ばない**（同じ理由で詰まる）。リクエスト冒頭で読み込み済みの `getUser()` / `getSession()` は使える。認証系の操作は、トランザクションの対象外ルート（`/api/auth/*` など）で行う
-- ミドルウェアは `await next()` の後で `c.error` / `status >= 500` を見て、明示的にロールバックする（Hono はハンドラの例外を握りつぶして 500 を返すため）
+- テナントが見つからないとき、`begin` が `TenantNotFoundError` を投げる。Hono はハンドラの例外を握りつぶして 500 を返すので、ミドルウェアが `await next()` の後で `c.error` を見て、403 に変える。コールバックの例外は、Drizzle が自動でロールバックする
 - `db` に `BEGIN` / `SET LOCAL` を流す方式は使わない（プールの `idleTimeoutMillis: 1000` により、1 秒以上クエリが空くとトランザクションが失われる）
 - `neon-http` ドライバは対話的トランザクションが使えないため使用しない
 - アプリ用 DB ロール（`NOBYPASSRLS`、非スーパーユーザー）は RLS を強制される一般ロールにする。RLS をバイパスする管理用ロールは、マイグレーション・Cron・Queue consumer・Webhook など明示した箇所でのみ使い、`createDb(env.DATABASE_URL_ADMIN)` で別接続にする
@@ -109,6 +115,7 @@ Void に名前付き環境はない（ドキュメントにも「ターゲット
 - 本番ロールバックは `void project rollback`（Worker の版のみ。DB は戻らない）。デプロイは既定の `staged`（readiness 確認後に切替え、失敗時は自動で元の版に戻る）
 
 ### 認証
+- **権限モデルは `docs/design/permissions.md`**（標準ロール = 運営者・事務・コーチ、クラブが作れるカスタムロール、拠点の絞り込みはメンバーごと、権限カタログ、昇格の防止、保護者は関係で決まる）。権限カタログは `packages/shared`、認可の純粋関数（`authorize` / `siteScope` / `canDefineRole` / `leavesAtLeastOneAdmin`）は 各モジュールの `domain`。
 - Better Auth は organization プラグインを有効にし、アクティブな組織から tenant_id を決定する
 - Better Auth の組織 ID は uuid ではなくランダム文字列。`tenant` テーブル（UUID v7）に `organization.id` との対応を持たせて `tenant_id` に変換する（検証時の SHA-256 による写像は使わない）。検証用の `x-tenant-id` ヘッダによる上書きは本実装に持ち込まない
 - 認証系のテーブルは `void db generate` のマイグレーションに含まれる。アプリ用ロールに必要な GRANT（`ALTER DEFAULT PRIVILEGES` 等）をマイグレーションに含める
@@ -123,18 +130,29 @@ Void に名前付き環境はない（ドキュメントにも「ターゲット
 - 通知は短文＋LIFFへのリンク。本文はLIFFで表示し既読を取る
 
 ### Stripe
-- Direct charges：決済は各クラブの連結アカウント上で作成し、プラットフォームは application fee のみ受け取る
-- 月謝は Stripe Subscriptions に依存しない。請求は自前DBで確定させ、連結アカウント上で Invoice / Checkout を作成
-- Webhook は `/api/stripe/webhook`、認証の外。生ボディを取得し `constructEventAsync` で検証（同期版は Workers で不可）
-- イベントの `account` からテナントを特定。処理済みイベントIDを保存し冪等にする。Stripe API 呼び出しには冪等キーを付ける
+**方針（決定済み）**: Stripe Connect の **Express アカウント**で、**プラットフォームが保護者から集金し、各クラブ（連結アカウント）へ送金する**。クラブは Stripe のフル機能のダッシュボードを使わず、入金先の登録（本人確認・銀行口座）だけを、Stripe のホスト型フローで行う。資金は Stripe の残高上を動き、プラットフォームは自前の銀行口座で預からない。
+
+**確認待ち（フェーズ 8 の実装の前に解消する）**
+- Stripe サポートに、**任意団体・個人事業主の Express 登録の可否**と、Express の追加費用の額を確認する（公式の記述が見つかっていない）。
+- **弁護士**に、収納代行の整理（資金決済法）と、特商法の表記（売主がプラットフォームかクラブか。`on_behalf_of` の有無）を確認する。**税理士**に、インボイス（請求書の発行者。免税事業者のクラブには、媒介者交付特例が使えない）を確認する。
+- **責任の移動を設計する**: Express では、返金・チャージバック・不正利用・残高不足の責任がプラットフォームに移る。クラブの審査、差戻し（送金の取消）できない場合の損失の扱い（契約・保証金・与信）を決める。
+- 手数料: 「料金体系を貴社が管理」する場合、アクティブなアカウント 1 つにつき月 ¥200、入金 1 件ごとに 0.25% + ¥250（2026-11-28 時点。公式の料金ページ）。
+
+**実装の規約**
+- 請求・入金は、**決済の ports（「請求を決済する」「入金を記録する」など）の裏に隠す**。`domain`・`application` は Stripe を知らない（`modules/<名前>/infrastructure` が Port の実装）。結果次第で、アカウントタイプや課金方式を差し替えられるようにする。
+- 月謝は Stripe Subscriptions に依存しない。請求は自前 DB で確定させ（兄弟割引・休会・日割り・振替で毎月変わるため）、保存した支払い方法に対して PaymentIntent で off-session 決済する（保護者には「毎月自動で引き落とされる」体験）。この方式の公式ドキュメントの確認は、フェーズ 8 で行う。
+- Webhook は `/api/stripe/webhook`、認証の外。生ボディを取得し `constructEventAsync` で検証（同期版は Workers で不可）。
+- イベントの `account`（連結アカウント）からテナントを特定する。処理済みイベント ID を保存し冪等にする。Stripe API 呼び出しには冪等キーを付ける。
+- 現金・振込の手動消込は、Stripe 入金と同じ形で記録する（ports の別の実装）。
 
 ### データ・コーディング規約
 - TypeScript strict。`any` 禁止
+- **ファイル名**: クラスのファイルは **PascalCase** でクラス名と同じ（`DrizzleClientManager.ts`）、関数のファイルは **camelCase**（`tenantSession.ts`。クラスを export しない。クラスは別の PascalCase のファイルに出す）、インターフェースのファイルは**インターフェース名そのまま**（`ITransactionManager.ts`）。ケバブケース・スネークケースは使わない。テストは `<対象>.test.ts`（結合は `.integration.test.ts`）で、対象の名前に合わせる。対象外（道具・フレームワークが名前を決める）: `index.ts`、`*.config.ts`、`*.d.ts`、`pages/`・`routes/`（ファイル名が URL になる）、`migrations/`、設定・Markdown・シェルスクリプト。`architecture/fileNames.ts`（`architecture.test.ts` から実行）が、機械的に検査する
 - 金額は円の整数（`integer`）。浮動小数点は使わない
 - 日時は `timestamptz`（UTC保存）、表示と日付境界の計算は Asia/Tokyo
 - ID は **UUID v7**（時刻順に並ぶ）。**DB が採番する**: `uuid` 型で、既定値は `uuidv7()`（**PostgreSQL 18 の標準関数**。拡張・ライブラリは不要。ローカルは `postgres:18`、Neon も 18 を使う）。Drizzle は `uuid('id').primaryKey().default(sql\`uuidv7()\`)`。アプリで採番しない（ID ライブラリを入れない）。`tenant_id` も `uuid`。Postgres 17 以前には `uuidv7()` がないので、本番・stg・dev の Neon は **18 以上**にする
 - 入力バリデーションは `packages/shared` の Valibot スキーマを API とフォームで共用
-- 業務ルールは `packages/core/src/domain` に純粋関数として置き、単体テストを書く。I/O を伴う書き込みの流れは `application`（ユースケース）に置く
+- 業務ルールは、各モジュールの `domain` に、純粋関数・値として置き、単体テストを書く。I/O を伴う流れは `application`（ユースケース）に置く
 - 重い処理（PDF生成、一斉配信、月次請求生成）は Queue 経由。Workers の CPU 制限に注意
 - Queue は 1 キューにつき consumer 1 つ。Void 管理のキューには DLQ がなく、再試行を使い切ったメッセージは削除される。処理の成否と失敗理由は必ず DB に記録し（`message_delivery` など）、`msg.retry({ delaySeconds })` と `maxRetries` / `retryDelay` / `maxConcurrency` を明示する。consumer は冪等にする
 - Queue consumer と Cron は管理用ロールで動く（RLS をバイパスする）。テナントの条件は SQL で明示的に付け、他テナントのデータに触れないことをテストで確認する
@@ -143,21 +161,32 @@ Void に名前付き環境はない（ドキュメントにも「ターゲット
 
 ## レイヤー構成
 
-**Void の規約を最外周に置き、その内側に、関数ベースの改良オニオンを収める。** 迷ったら Void の推奨に合わせ、オニオンの規則はその内側で適用する。
-**内側は外側を知らない**（`architecture/architecture.test.ts` が機械的に強制する）。
+**Void の規約を最外周に置き、その内側に、モジュール単位のレイヤード（オニオン）アーキテクチャを収める。** 迷ったら Void の推奨に合わせ、層の規則は、その内側で適用する。
+**依存は、必ず「外 → 内」。内側は外側を知らない**（`architecture/architecture.test.ts` が機械的に強制する）。
 
 ```
 最外周（Void の規約。薄く保つ）: apps/<app>/routes・pages/*.server.ts・middleware・queues・crons
-    │ 書き込み・業務ルール                   │ 読み取り（画面用）
-    ▼                                       ▼
- core/application（ユースケース）        db/queries（読み取りクエリ）
-    │ ports（関数型 interface）◀── 実装 ── db/repositories
+    │ routes は、モジュールの presentation（〇〇Handlers）を呼ぶだけ
     ▼
- core/domain（純粋関数）  →  shared（Valibot・型・権限カタログ）
+packages/server/src/modules/<名前>/
+  Presentation ─┐
+                ├──▶ Application ──▶ Domain
+  Infrastructure┘                      ▲
+                └──────────────────────┘  (Port を実装)
 ```
 
-- 最外周は、検証（Valibot）・認可・テナントの `tx`・ports の組み立て・ユースケースの呼び出し・応答の整形だけを行う。Void の型パイプライン（Drizzle のスキーマ → ハンドラ・loader → 型付き `fetch` / `InferProps`）を活かす。
-- 改良点: クラス・DI コンテナを使わない / **読み取りは直接クエリ、書き込みと業務ルールはユースケース**（CQRS-lite）/ `tx` は明示的に ports へ束縛して渡す。
+| 層 | 依存してよいもの | 禁止 |
+|---|---|---|
+| **Domain** | 標準ライブラリ・**純粋なライブラリ**（`valibot` = 検証、`@internationalized/date` = 日付）・依存のない共有（`@club/shared/permissions`）だけ。I/O・フレームワークに依存しない純粋なライブラリは、`architecture/rules.ts` の許可リストに明示して足せる。**標準の機能で手書きできるものも、ライブラリで足りるなら、ライブラリを使う**（検証は Valibot、日付は `@internationalized/date`） | Hono / Drizzle / Void / Node など一切 |
+| **Application** | Domain のみ | Hono / Drizzle / Valibot |
+| **Infrastructure** | Domain（Port を実装）+ Drizzle | Hono / Application / Presentation |
+| **Presentation** | Application + Domain（型のみ）+ Valibot / Hono。入力は**形式（型）だけ**を検証し、内容の業務ルールは domain が正本 | Drizzle（直接アクセス）/ Infrastructure |
+| **di** | すべての層（リクエストごとの組み立て） | |
+
+- **Domain・Application 層では、HTTP を一切意識しない。**HTTP のステータス・リクエスト・レスポンスを知るのは、Presentation だけ（ドメインのエラーは、`shared/presentation/errorHandler.ts` が、HTTP の応答に変換する）。
+- **モジュール同士は、直接 import しない**（独立）。`shared` は、モジュールを知らない。
+- 最外周（apps）は、Void の規約どおりの置き場で、**薄い接着**だけを行う: コンテキストの `clientManager` / `transactionManager` から `createRequestScope`（`di/`）で、ユースケースを組み立て、presentation の handler を呼び、`c.json(body, status)` で返す。Void の型パイプライン（Drizzle のスキーマ → ハンドラ・loader → 型付き `fetch` / `InferProps`）を活かす。
+- **DI コンテナは使わない**（依存は、コンストラクタ・引数で手で渡す。`di/requestScope.ts` が、リクエストごとに `new` する）。ports の実装（リポジトリ・`TransactionManager`・`ClientManager`）とユースケースは、クラス（書籍の方式）。Domain は純粋関数・値。**読み取りも書き込みも、ユースケースを通す**（`begin` の中でだけ、RLS が読ませるため）。リポジトリは、クライアントのマネージャ（`clientManager`）から、その時点のクライアントを取る（`tx` を引数で渡さない）。
 - `void/*` を import できるのは最外周だけ（Void のリソース推論は `apps/*` の `routes/` `pages/` `queues/` `crons/` `middleware/` `src/` だけを走査するため）。
 
 詳細・責務・割引ルールの拡張方法は `.claude/rules/architecture.md`、テストの層は `.claude/rules/testing.md`、設計の物差しは `docs/design-principles.md`。
@@ -182,7 +211,7 @@ Void に名前付き環境はない（ドキュメントにも「ターゲット
 ### 機能ごとの TDD（5 フェーズ。1 つずつ、明示的に起動する）
 
 作業ノート `docs/work/<機能名>.md`（`docs/work/README.md` のテンプレート）に状態を残し、会話に頼らない。
-**画面** = Void Pages（`apps/<app>/pages`）、**サーバー** = API・ドメイン・DB（`routes` などの最外周、`packages/core`〈domain / ports / application〉、`packages/db`）。
+**画面** = Void Pages（`apps/<app>/pages`）、**サーバー** = API・ドメイン・DB（`routes` などの最外周、`packages/server`〈モジュールの domain / application / infrastructure / presentation〉）。
 
 `/tdd-front-test-outline` → `/tdd-front-test-code`（Red を目視）→ `/tdd-front-impl`（デザイン確認）→ `/tdd-server-test-outline` → `/tdd-server-test-code`（Red を目視）→ `/tdd-server-impl`（全層 Green）→ `/tdd-refactor`
 
@@ -217,7 +246,7 @@ Void に名前付き環境はない（ドキュメントにも「ターゲット
 ## 実装の進め方（フェーズ）
 0. ~~Void 検証スパイク~~ **完了**（条件付き採用。`docs/void-spike-result.md`）
 1. ~~モノレポ雛形、CI、dev / stg / prod 環境~~ **雛形・スクリプト・CI は完了**（`README.md`）。クラウド上の dev / stg / prod の実環境の作成（Neon、Hyperdrive、GitHub Environments）は、承認のうえ別途実施
-2. DBスキーマ（テナント・拠点・マスタ）、RLS、テナントミドルウェア — **`tenant`・`site` と RLS（マイグレーション、全テーブルの RLS 漏れを検出する結合テスト）は完了。マスタのテーブルとテナントミドルウェアは未着手**（ミドルウェアは、テナントの決め方＝セッション → `tenant_id` の引き方を決めてから）
+2. DBスキーマ（テナント・拠点・マスタ）、RLS、テナントミドルウェア — **`tenant`・`site`、RLS、組織 ID → `tenant_id` の引き当て関数、トランザクション管理（`ITransactionManager` / `DrizzleTransactionManager` / `DrizzleClientManager`、`DrizzleSiteRepository`）、ミドルウェア（`apps/admin/middleware/tenant.ts`）、権限カタログと認可の純粋関数は完了**。マスタのテーブルは未着手。ミドルウェアが使う「アクティブな組織」は、認証（フェーズ 3）で差し替える（いまは常に未決定 = 401）。liff 側のミドルウェア（テナントを URL から決める）はフェーズ 10
 3. 管理者認証（Better Auth + organization）、権限
 4. マスタ管理画面
 5. 会員・保護者管理、招待コード

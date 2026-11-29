@@ -31,7 +31,41 @@ export default defineConfig({
     // react = eslint-plugin-react + react-hooks + React Compiler の規則 / jsx-a11y = アクセシビリティ（React Aria と合わせて守る）
     plugins: ['typescript', 'unicorn', 'oxc', 'react', 'jsx-a11y'],
     // フックの規則は、明示しないと検出されない（実測）。依存配列の漏れは、古い値を使うバグになるのでエラーにする
-    rules: { 'react/rules-of-hooks': 'error', 'react/exhaustive-deps': 'error' },
+    rules: {
+      'react/rules-of-hooks': 'error',
+      'react/exhaustive-deps': 'error',
+      // `void/db` の `db` を、リポジトリ・ユースケース・ハンドラが直接使わない（リクエスト単位の `max: 1` のプールで、begin の中で使うと詰まる）。
+      // リポジトリは、ClientManager の `getClient()` を使う。型の import だけは許す。値の import が要る最外周は、下の overrides で許可する
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'void/db',
+              allowTypeImports: true,
+              message:
+                'void/db の db を直接使わない。リポジトリは ClientManager の getClient() を使う（CLAUDE.md「テナント分離」）',
+            },
+          ],
+        },
+      ],
+    },
+    // 値として `void/db` を使ってよい最外周: ミドルウェア（`db` を TransactionManager に渡す）、ヘルスチェック、シーダー・マイグレーション、
+    // 管理用ロールで動く Queue consumer・Cron（`createDb`）
+    overrides: [
+      {
+        files: [
+          'apps/*/middleware/**',
+          'apps/*/routes/api/health.ts',
+          'apps/*/db/**',
+          'apps/*/queues/**',
+          'apps/*/crons/**',
+          '**/*.test.ts',
+          '**/*.test.tsx',
+        ],
+        rules: { 'no-restricted-imports': 'off' },
+      },
+    ],
     options: { typeAware: true, typeCheck: true },
   },
   test: {
@@ -39,14 +73,19 @@ export default defineConfig({
       {
         test: {
           name: 'unit',
-          include: ['packages/*/test/**/*.test.ts', 'deploy/**/test/**/*.test.ts', 'architecture/**/*.test.ts'],
+          include: [
+            'packages/shared/test/**/*.test.ts',
+            'packages/server/src/**/tests/**/*.test.ts',
+            'deploy/**/test/**/*.test.ts',
+            'architecture/**/*.test.ts',
+          ],
           exclude: ['**/*.integration.test.ts', '**/node_modules/**'],
         },
       },
       {
         test: {
           name: 'integration',
-          include: ['packages/*/test/**/*.integration.test.ts', 'deploy/**/test/**/*.integration.test.ts'],
+          include: ['packages/server/src/**/tests/**/*.integration.test.ts', 'deploy/**/test/**/*.integration.test.ts'],
           testTimeout: 30_000,
           hookTimeout: 60_000,
         },

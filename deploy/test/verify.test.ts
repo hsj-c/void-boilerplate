@@ -1,7 +1,8 @@
+import { ConfigError } from '../scripts/ConfigError.mts';
 import { describe, expect, it, vi } from 'vite-plus/test';
-import { ConfigError } from '../scripts/config.mts';
+
 import { verifyDeployment } from '../scripts/verify.mts';
-import { fakeCloudflare, good } from './fake-cloudflare.ts';
+import { fakeCloudflare, good } from './fakeCloudflare.ts';
 
 const health = (role: string | null) => new Response(JSON.stringify({ ok: true, role }), { status: 200 });
 const sleep = async () => undefined;

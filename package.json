@@ -16,7 +16,7 @@
     "test:unit": "vp test run --project unit",
     "test:apps": "vp run -F './apps/*' test",
     "test:all": "vp run test && vp run test:apps",
-    "db:migrate": "node deploy/scripts/migrate-local.mts",
+    "db:migrate": "node deploy/scripts/migrateLocal.mts",
     "prepare": "[ -n \"$CI\" ] || lefthook install"
   },
   "devDependencies": {

@@ -9,7 +9,7 @@ description: TDD実装フロー(5フェーズ)の第3フェーズの前半。サ
 このスキルは**仕様を確定し、アウトライン(`it.todo`)を作ってユーザーの確認を取るところまで**。
 テストのロジック(Arrange/Act/Assert)は書かない — それは `tdd-server-test-code` の仕事。実装も書かない。
 
-「サーバー側」= 最外周(`apps/<app>/routes` などの Void の規約)、`packages/core`(domain / ports / application)、`packages/db`(repositories・queries・RLS)、`packages/shared`(Valibot・権限カタログ)。
+「サーバー側」= 最外周(`apps/<app>/routes` などの Void の規約)、`packages/server`(モジュールの domain / application / infrastructure / presentation、`shared/infrastructure/db` の RLS・トランザクション)、`packages/shared`(Valibot・権限カタログ)。
 進め方の全体規約は `CLAUDE.md`「レイヤー構成」、層とテストの方針は `.claude/rules/architecture.md` と `.claude/rules/testing.md` を
 前提知識として読むこと。ここには**手順**だけを書く。
 
@@ -43,9 +43,9 @@ Skill ツールで `grilling` を起動し、frontier が空になるまで次�
 - バリデーションルール(`packages/shared` の Valibot スキーマ)と日本語エラーメッセージ
 - 成功時・失敗時の遷移(`action` の戻り値、エラーの返し方)
 - 異常系(誰が何を送るとどう失敗するか。他テナントの ID を指定されたときなど)
-- 層の配置 — **`core/domain` に置く判断**(DB 不要の計算・判定。純粋関数)、**`core/application` のユースケース**(書き込み・業務ルールを伴う処理。1 操作 1 関数)、
-  **`core/ports`**(ユースケースが要るデータアクセスの interface)、`db/repositories`(ports の実装)、`db/queries`(画面用の読み取り。ユースケースを通さない)。
-  拒否条件を伴う状態遷移なら、関数群としてどう表すか。**`core` は `tx` も `db` も知らない**(`.claude/rules/architecture.md`)
+- 層の配置 — どの**モジュール**か(`modules/<名前>/`。新しいなら、`site` を手本に複製する)。**`domain`**(エンティティ・Port `I〇〇Repository`・ドメインエラー・DB 不要の計算・判定。純粋)、**`application`**(ユースケース。**読み取りも書き込みも、ユースケースを通す**。1 ユースケース = 1 クラス = 1 回の `begin`)、
+  **`infrastructure/persistence`**(Port の Drizzle 実装と、InMemory 実装)、**`presentation`**(Valibot のスキーマと handler。HTTP のステータスを決めるのはここだけ)。
+  拒否条件を伴う状態遷移なら、関数群としてどう表すか。**domain・application は、HTTP も `tx` も `db` も知らない**(`.claude/rules/architecture.md`)
 - トランザクション: リクエスト全体がテナントのトランザクションの中で動くので、通常は追加の境界は不要。Queue consumer・Cron は別
   (管理用ロール。RLS をバイパスするので、テナントの条件を SQL で明示する)
 
@@ -56,10 +56,10 @@ Skill ツールで `grilling` を起動し、frontier が空になるまで次�
 
 `.claude/rules/testing.md`「層の使い分け」に従う:
 
-- **① 単体**(`packages/core/test/<文脈>.test.ts`)— DB にも Void にも触れない `domain` の純粋関数・値の検証。金額の計算・割引・学年繰り上げなど
-- **② 結合**(`packages/db/test/<文脈>.integration.test.ts`)— 実 Postgres での RLS・クエリ・トランザクション・**ユースケースと repositories の組み合わせ**(ports をモックしない)。**このスキルが書く中心**
+- **① 単体**(`packages/server/src/modules/<モジュール>/tests/unit/<文脈>.test.ts`)— DB にも Void にも触れない `domain` の純粋関数・値の検証と、**ユースケース**(InMemory のリポジトリと、`begin` をそのまま呼ぶ最小の `TransactionManager` を注入)、presentation の handler。金額の計算・割引・学年繰り上げなど
+- **② 結合**(`packages/server/src/modules/<モジュール>/tests/integration/<文脈>.integration.test.ts`)— 実 Postgres での RLS・クエリ・トランザクション・**リポジトリ(`〇〇DrizzleRepository`)と `TransactionManager` の組み合わせ**(Port をモックしない)。**このスキルが書く中心**
 - **③ ルートのハンドラ**(`apps/<app>/tests/routes/<文脈>.test.ts`)— 偽のコンテキストでハンドラを直接呼び、入力の検証・ユースケース / クエリの呼び出し・
-  戻り値を確認する(手本: `apps/admin/tests/routes/handler-pattern.test.ts`)。`db` の関数に実 DB が要る検証は②に置く
+  戻り値を確認する(手本: `apps/admin/tests/routes/handlerPattern.test.ts`)。`db` の関数に実 DB が要る検証は②に置く
 - **④ API / E2E**(Playwright)— HTTP の応答・認可・Webhook・実ブラウザでしか観測できないもの。基盤が未整備なので、必要な機能で最初に整える
   (整える場合は別コミットにし、作業ノートに書く)
 

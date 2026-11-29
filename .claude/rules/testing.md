@@ -12,9 +12,9 @@ globs: ["**/*.test.ts", "**/*.test.tsx", "architecture/**", "vite.config.ts", "a
 
 | 層 | 置き場所 | 何を検証するか | 実行 | 状態 |
 |---|---|---|---|---|
-| ① 単体 | `packages/*/test/**/*.test.ts` | 純粋関数（`core/domain`）、値の検証、DB に触れないもの。Void も DB も起動しないので高速 | `vp run test:unit` | あり |
-| ② 結合 | `packages/*/test/**/*.integration.test.ts`、`deploy/test/**` | 実 Postgres（`make db-up`）での RLS・クエリ・トランザクション・ロール・**ユースケース（`core/application`）とリポジトリ（`db/repositories`）の組み合わせ** | `vp run test:integration` | あり |
-| ③ アプリ（画面・ルートのハンドラ） | `apps/*/tests/**/*.test.{ts,tsx}`（`pages/` と同じ構成。**`pages/` `routes/` の中には置かない**: ルートとして扱われる） | 画面の表示・権限による出し分け・空状態・エラー表示（props を直接渡して描画。`tests/pages/`）。ルートのハンドラ（偽のコンテキストで直接呼ぶ。`tests/routes/`。手本: `handler-pattern.test.ts`） | `vp run test:apps` | あり（Testing Library + happy-dom） |
+| ① 単体 | `packages/shared/test/**/*.test.ts`、`packages/server/src/**/tests/unit/**/*.test.ts` | 純粋関数（`domain`）・ユースケース（InMemory のリポジトリ）・presentation の handler、値の検証、DB に触れないもの。Void も DB も起動しないので高速 | `vp run test:unit` | あり |
+| ② 結合 | `packages/server/src/**/tests/integration/**/*.integration.test.ts`、`deploy/test/**` | 実 Postgres（`make db-up`）での RLS・クエリ・トランザクション・ロール・**リポジトリ（`infrastructure/persistence`）と `TransactionManager` の組み合わせ** | `vp run test:integration` | あり |
+| ③ アプリ（画面・ルートのハンドラ） | `apps/*/tests/**/*.test.{ts,tsx}`（`pages/` と同じ構成。**`pages/` `routes/` の中には置かない**: ルートとして扱われる） | 画面の表示・権限による出し分け・空状態・エラー表示（props を直接渡して描画。`tests/pages/`）。ルートのハンドラ（偽のコンテキストで直接呼ぶ。`tests/routes/`。手本: `handlerPattern.test.ts`） | `vp run test:apps` | あり（Testing Library + happy-dom） |
 | ④ API / E2E | （未整備） | HTTP の応答・認可・Webhook、実ブラウザでしか観測できないもの（Playwright） | — | **未整備**。最初に必要になった機能で基盤を整え、別コミットにする |
 | 依存方向 | `architecture/architecture.test.ts` | 層の依存方向（`packages` はフレームワーク非依存など） | `vp run test:unit` | あり |
 
@@ -28,6 +28,7 @@ globs: ["**/*.test.ts", "**/*.test.tsx", "architecture/**", "vite.config.ts", "a
 - Void のバインディング（`void/db`、`void/kv` など）を使うコードをテストする場合は、そのモジュールだけ `vi.mock` する（Void のドキュメントの方針）。ただし RLS・トランザクションの検証には使わない。
 - **契約による設計**: 事後条件（戻り値＋DB の更新後の状態）と、異常系の不変条件（例外時に DB が中途半端に変わっていない）の両方をアサートする。
 - コンポーネントテスト（③）で、実際のネットワーク送信やフォーム送信を伴う検証はしない（非同期の応答が別のテストへ漏れる）。送信を伴う通しは ④ で書く。後片付けは `cleanup`（`afterEach(cleanup)`）。
-- **全テーブルの RLS 漏れは `packages/db/test/schema.integration.test.ts` が検出する**（実際のマイグレーションを空の DB に適用し、public の全テーブルで RLS 有効＋ポリシーありを検査。例外は `RLS_EXEMPT` に理由つきで足す）。テーブルを足したら、マイグレーションの末尾に `tenantTableRlsSql` を追記する。
+- **全テーブルの RLS 漏れは `packages/server/src/shared/tests/integration/schema.integration.test.ts` が検出する**（実際のマイグレーションを空の DB に適用し、public の全テーブルで RLS 有効＋ポリシーありを検査。例外は `RLS_EXEMPT` に理由つきで足す）。テーブルを足したら、マイグレーションの末尾に `tenantTableRlsSql` を追記する。
+- **トランザクション管理（`DrizzleTransactionManager` / `DrizzleClientManager` / リポジトリ）は、実 Postgres で検証する**（`packages/server/src/shared/tests/integration/DrizzleTransactionManager.integration.test.ts`。アプリ用ロール・`max: 1` のプールと、並行リクエスト用のプール。commit / rollback / クライアントが元に戻ること / テナントの設定 / RLS / 入れ子・並行の `begin` が詰まらずにエラーになること / リクエストごとの `new` で並行しても混ざらないこと）。`architecture/transactions.ts` が、`begin` の入れ子・並行を AST で検査する（テストは対象外。わざと入れ子にしてガードを確かめてよい）。ユースケースのテストは、`ITransactionManager` を、そのまま `callback` を呼ぶ最小の実装に差し替えてよい（ports の差し替え。内部モジュールのモックではない）。ミドルウェアは `createTenantMiddleware` に偽の依存を渡して、組み立てだけを確かめる。
 - テナント分離は、**テナント A のデータが B から見えないこと**と、**テナント未設定で失敗すること（安全側）**を必ず含める。
-- 並行して他のテストと衝突しないよう、結合テストは専用の一時データベースを作って使い、終わったら削除する（`packages/db/test/rls.integration.test.ts` が手本）。
+- 並行して他のテストと衝突しないよう、結合テストは専用の一時データベースを作って使い、終わったら削除する（`packages/server/src/shared/tests/helpers/testDatabase.ts` の `createTestDatabase` と、`rls.integration.test.ts` が手本）。
